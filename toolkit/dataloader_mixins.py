@@ -2559,7 +2559,11 @@ class TextEmbeddingCachingMixin:
             
             did_move = False
 
-            # plain-text prompts are encoded TEXT_EMBED_CACHE_BATCH per forward: a 9B text
+            # Allow a per-model cache limit without changing other jobs.
+            cache_batch = getattr(self.sd, "text_embed_cache_batch", TEXT_EMBED_CACHE_BATCH)
+            if type(cache_batch) is not int or cache_batch < 1:
+                raise ValueError("text_embed_cache_batch must be a positive integer")
+            # Plain-text prompts are batched per forward: a 9B text
             # encoder at batch 1 is kernel-launch bound (~15% GPU busy)
             pending = []  # (path, caption), plain text only
             pending_paths = set()
@@ -2570,7 +2574,7 @@ class TextEmbeddingCachingMixin:
                     return
                 # similar lengths together: a batch is right-padded to its longest prompt
                 pending.sort(key=lambda t: len(t[1]))
-                size = 1 if batch_ok[0] is False else TEXT_EMBED_CACHE_BATCH
+                size = 1 if batch_ok[0] is False else cache_batch
                 start = 0
                 while start < len(pending):
                     chunk = pending[start:start + size]
@@ -2721,7 +2725,7 @@ class TextEmbeddingCachingMixin:
                             if path not in pending_paths:
                                 pending_paths.add(path)
                                 pending.append((path, caption))
-                        if len(pending) >= 4 * TEXT_EMBED_CACHE_BATCH:
+                        if len(pending) >= 4 * cache_batch:
                             flush_pending()
                 if getattr(file_item, 'dopsd_self_ref', False):
                     # D-OPSD teacher embeds encode with the item's own media as the reference
