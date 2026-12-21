@@ -1,0 +1,43 @@
+job: extension
+config:
+  name: pix2pix-edit-smoke
+  process:
+    - type: saas_diffusion_trainer
+      training_folder: ./runs
+      model:
+        arch: instruct_pix2pix
+        name_or_path: ./model
+        model_kwargs: {variant: fp16}
+        vae_dtype: float32
+        te_dtype: float32
+      network: {type: lora, linear: 4, linear_alpha: 4}
+      datasets:
+        - folder_path: ./data/edited
+          control_path: ./data/source
+          caption_ext: txt
+          caption_dropout_rate: 0
+          resolution: [256]
+          num_workers: 1
+      train:
+        steps: 4
+        batch_size: 1
+        train_unet: true
+        train_text_encoder: false
+        gradient_checkpointing: true
+        dtype: float32
+        noise_scheduler: ddpm
+        optimizer: adamw
+        lr: 0.0001
+      logging: {use_ui_logger: true, log_every: 1}
+      save: {dtype: float32, save_every: 2, max_step_saves_to_keep: 3}
+      sample:
+        sampler: euler_a
+        sample_every: 2
+        sample_steps: 6
+        guidance_scale: 7.5
+        seed: 42
+        width: 256
+        height: 256
+        samples:
+          - prompt: "Make the photo black and white."
+            ctrl_img: ./data/preview-source.png
