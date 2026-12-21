@@ -12,6 +12,7 @@ from safetensors.torch import save_file
 
 from extensions.saas_trainer import checkpoints, npu, profiles, sharding, tiles
 from saas.control import control
+from saas.verify import verify
 
 
 class ArchiveTests(unittest.TestCase):
@@ -50,6 +51,20 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "integrity"):
             checkpoints.restore_checkpoint(first, self.root / "bad")
         self.assertFalse((self.root / "bad").exists())
+
+    def test_run_audit(self):
+        first = self.publish()
+        log = self.root / "training-events.jsonl"
+        events = [dict(event="update", step=1, loss=0.4),
+                  dict(event="checkpoint", step=1, checkpoint=first.name)]
+        log.write_text("".join(json.dumps(e) + "\n" for e in events))
+        self.assertEqual(verify(self.root)["archives"][0]["optimizer_states"], 1)
+        with self.assertRaisesRegex(ValueError, "No active"):
+            verify(self.root, require_vsa=True)
+        with log.open("a") as f:
+            f.write(json.dumps(dict(event="update", step=3, loss=0.1)) + "\n")
+        with self.assertRaisesRegex(ValueError, "Missing updates"):
+            verify(self.root)
 
     def test_split_weights(self):
         parts = [self.root / f"demo_{part}_noise.safetensors" for part in ("high", "low")]
@@ -158,6 +173,20 @@ class ModelTests(unittest.TestCase):
         torch.testing.assert_close(instance.get_noise_prediction(x, batch=x), instance.unet(x) + x)
         self.assertEqual(order, ["root"])
         self.assertIs(profiles.model_class(Model, "flux2", "cpu"), Model)
+
+    def test_flux_processor(self):
+        from diffusers.models.transformers.transformer_flux import FluxAttention, FluxAttnProcessor
+        from extensions.saas_trainer.flux import FluxProcessor
+        for cross in (False, True):
+            layer = FluxAttention(32, heads=2, dim_head=16, added_kv_proj_dim=32 if cross else None)
+            x = torch.randn(2, 8, 32, requires_grad=True)
+            text = torch.randn(2, 5, 32) if cross else None
+            expected = FluxAttnProcessor()(layer, x, text)
+            actual = FluxProcessor("native")(layer, x, text)
+            torch.testing.assert_close(actual, expected)
+            loss = lambda out: (out[0] if cross else out).square().sum()
+            torch.testing.assert_close(torch.autograd.grad(loss(actual), x),
+                                       torch.autograd.grad(loss(expected), x))
 
     def test_block_detection(self):
         model = SimpleNamespace(unet=torch.nn.Module())
