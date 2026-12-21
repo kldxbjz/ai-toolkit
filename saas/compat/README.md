@@ -11,6 +11,7 @@ git apply saas/compat/fasth3-npu.patch
 
 | 文件 | 作用和边界 |
 | --- | --- |
+| `fasth3-cuda-order.patch` | FastH3 在 CUDA 上使用原有 Triton 稀疏注意力。仅在启用 PyTorch 确定性算法时，按查询块编号排列反向索引，保留每行有效块数和选中的集合。配对复测时两端都应用这份补丁 |
 | `fasth3-npu.patch` | FastH3 在 NPU 上保留原模型的池化、Top-K、前缀、有效位和门控。视频查询只收集选中的 K/V 块。要求门控存在且 Top-K 少于视频块数。验证用 `python -m saas.verify 输出目录 --require-vsa` |
 | `flite.patch` | F-Lite 的 VAE 使用连续内存布局。供原有通道布局转换不兼容的版本使用 |
 | `lumina2.patch` | 让旧加载器保留原始 Gemma2 文本编码器，影响该加载器中的 Gemma2 实例 |

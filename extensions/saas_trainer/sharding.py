@@ -79,8 +79,12 @@ def wrap_blocks(model, paths=None):
 def prepare(trainer):
     acc = trainer.accelerator
     core = trainer.sd.unet
-    if {p.device.type for p in core.parameters()} != {"cpu"}:
-        raise ValueError("FSDP2 requires the backbone to remain on CPU before prepare")
+    profiles.after_prompt_cache(trainer)
+    misplaced = next(((name, p.device) for name, p in core.named_parameters()
+                      if p.device.type != "cpu"), None)
+    if misplaced:
+        name, device = misplaced
+        raise ValueError(f"FSDP2 requires a CPU backbone before prepare. Found {name} on {device}")
     paths = trainer.options.get("block_paths", profiles.BLOCKS.get(trainer.arch))
     classes = wrap_blocks(trainer.sd, paths)
     acc.state.fsdp_plugin.transformer_cls_names_to_wrap = classes

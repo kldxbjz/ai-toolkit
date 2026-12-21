@@ -1,4 +1,5 @@
 """LoRA-only extension. Controls are consumed at a common update boundary."""
+from contextlib import ExitStack
 import json
 import math
 from pathlib import Path
@@ -13,7 +14,8 @@ from toolkit.accelerator import get_accelerator
 from toolkit.models.base_model import BaseModel
 
 from . import checkpoints, profiles, sharding
-from .npu import compatibility, install_unit_norms
+from .npu import BatchOneLinear, compatibility, install_unit_norms
+from saas.forward import module_mode, reference_attention
 
 
 class RequestedStop(Exception):
@@ -65,7 +67,8 @@ class SaasDiffusionTrainer(DiffusionTrainer):
             if self._resume["step"] >= self.train_config.steps:
                 raise ValueError("train.steps must exceed the selected checkpoint step")
         try:
-            with compatibility(self.accelerator.device.type, self.arch):
+            with ExitStack() as self._runtime:
+                self._runtime.enter_context(compatibility(self.accelerator.device.type, self.arch))
                 return super().run()
         except RequestedStop:
             if self.main:
@@ -147,6 +150,12 @@ class SaasDiffusionTrainer(DiffusionTrainer):
         super().hook_before_train_loop()
         if self.multi:
             sharding.prepare(self)
+        if self.arch in profiles.ACE and self.accelerator.device.type == "cuda":
+            # Autograd re-enters these layers outside the trainer's outer mode.
+            self._runtime.enter_context(module_mode(self.sd.unet.decoder.layers, BatchOneLinear()))
+        if self.options.get("reference_attention", False):
+            self.reference_attention = self._runtime.enter_context(
+                reference_attention(self.sd.unet, self.arch))
         self._names = sharding.parameter_names(self)
         real = getattr(self.optimizer, "optimizer", self.optimizer)
         self._optimizer_name = type(real).__name__

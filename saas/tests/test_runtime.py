@@ -158,6 +158,84 @@ class ModelTests(unittest.TestCase):
         torch.testing.assert_close(torch.autograd.grad(actual.sum(), tensors),
                                    torch.autograd.grad(expected.sum(), tensors))
 
+    def test_ace_encoder_returns_to_cpu_before_sharding(self):
+        class CachedEncoder:
+            def to(self, target):
+                self.device = target
+
+        for arch in ("ace_step_15", "ace_step_15_xl", "anima"):
+            with self.subTest(arch=arch):
+                encoder = CachedEncoder()
+                encoder.to("npu")
+                trainer = SimpleNamespace(
+                    arch=arch, accelerator=SimpleNamespace(device="npu"),
+                    sd=SimpleNamespace(unet=SimpleNamespace(encoder=encoder)),
+                )
+                profiles.after_prompt_cache(trainer)
+                self.assertEqual(encoder.device, "npu" if arch == "anima" else "cpu")
+
+    def test_math_attention_covers_checkpoint_recomputation(self):
+        from torch.nn.functional import scaled_dot_product_attention as sdpa
+        from torch.utils.checkpoint import checkpoint
+        from saas.forward import reference_attention
+
+        class Attention(torch.nn.Module):
+            def forward(self, q, k, v, mask):
+                return sdpa(q, k, v, attn_mask=mask, enable_gqa=True)
+
+        layer = Attention()
+        q, k, v = [torch.randn(1, heads, 4, 8, requires_grad=True) for heads in (4, 2, 2)]
+        mask = torch.tensor([[True, False, True, True]])
+        expected = layer(q, k, v, mask)
+        expected_grad = torch.autograd.grad(expected.square().sum(), (q, k, v))
+        with reference_attention(layer, "flux3") as mode:
+            actual = checkpoint(layer, q, k, v, mask, use_reentrant=False)
+            actual_grad = torch.autograd.grad(actual.square().sum(), (q, k, v))
+            self.assertGreaterEqual(mode.calls, 2)
+            calls = mode.calls
+            sdpa(q, q, q)
+            self.assertEqual(calls, mode.calls)
+        layer(q, k, v, mask)
+        self.assertEqual(calls, mode.calls)
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(actual_grad, expected_grad)
+
+    def test_reference_attention_splits_only_heads(self):
+        from torch.utils.checkpoint import checkpoint
+        from saas.forward import _by_head, _math
+
+        # Exercise a remainder and nested activation checkpointing on CPU.
+        q, k, v = [torch.randn(1, 7, n, 8, requires_grad=True) for n in (6, 5, 5)]
+        def chunked(q, k, v):
+            return _by_head(_math, q, k, v)
+
+        expected = _math(q, k, v)
+        actual = checkpoint(chunked, q, k, v, use_reentrant=False)
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(actual.sum(), (q, k, v)),
+            torch.autograd.grad(expected.sum(), (q, k, v)))
+
+    def test_math_attention_does_not_escape_on_error(self):
+        from torch.nn.functional import scaled_dot_product_attention as sdpa
+        from saas.forward import reference_attention
+
+        class Attention(torch.nn.Module):
+            def forward(self, x):
+                return sdpa(x, x, x, dropout_p=0.1)
+
+        layer = Attention()
+        x = torch.randn(1, 1, 3, 4)
+        with reference_attention(layer, "flux3") as mode:
+            with self.assertRaisesRegex(ValueError, "zero dropout"):
+                layer(x)
+            sdpa(x, x, x)
+            self.assertEqual(mode.calls, 1)
+        self.assertFalse(layer._forward_hooks or layer._forward_pre_hooks)
+        with self.assertRaisesRegex(ValueError, "No attention modules"):
+            with reference_attention(torch.nn.Identity(), "flux3"):
+                pass
+
     def test_prediction_root(self):
         class Model:
             def get_noise_prediction(self, x, batch=None):

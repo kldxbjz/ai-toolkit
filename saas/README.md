@@ -76,6 +76,20 @@ python -m saas.verify ./resume/zimage-demo
 - 硬件和模型差异见 [模型配置](../extensions/saas_trainer/profiles.py) 与 [算子实现](../extensions/saas_trainer/npu.py)。扩展使用子类、显式模块、PyTorch 的前向或状态钩子，以及训练线程作用域内的 `TorchFunctionMode`。保留 AI Toolkit 原有 LoRA 注入机制。
 - 进程间同步依赖同一个作业、可访问的目录和健康的通信组。主进程写盘失败会传给同组进程。进程被强杀或通信链路中断仍需外部超时与回收机制。
 
+## 训练结果复核
+
+对比两份训练实现时，应固定底模、数据顺序、种子和算子路径。逐步核对梯度、LoRA 和 AdamW 时，首次出现差异的位置比单独比较最终 loss 更容易定位问题。具体复测条件见[验证记录](verification.md)。
+
+部分昇腾模型可在训练进程的 `saas` 段显式选择 PyTorch 数学注意力。此开关默认关闭，适合短训核对。两版需使用相同的注意力实现。
+
+```yaml
+# config.process[] 内
+saas:
+  reference_attention: true
+```
+
+该选项仅对 [forward.py](forward.py) 列出的架构生效。它通过目标模块的前向钩子覆盖首次前向与梯度重算，仅在训练线程的相应调用内切换 SDPA。使用 PyTorch 内部 ATen 数学接口，要求注意力 dropout 为零。会改变数值路径和显存开销。长视频的注意力矩阵较大，按头分组并在反向传播时重算。变更 PyTorch 后需重新验证该接口和梯度。
+
 ## 升级检查
 
 默认路径仅在三个已有文件增加入口。其余代码集中在 `extensions/saas_trainer/`、`extensions/instruct_pix2pix/` 和本目录。

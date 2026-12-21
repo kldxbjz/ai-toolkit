@@ -5,19 +5,19 @@ import torch
 import torch.distributed as dist
 from torch import nn
 
-PREDICT = {"anima", "ace_step_15", "ace_step_15_xl", "yue2"}
+ACE = {"ace_step_15", "ace_step_15_xl"}
+PREDICT = ACE | {"anima", "yue2"}
 LLM = {"qwen25_omni", "qwen35", "qwen38"}
 I2V = {"wan21_i2v", "wan22_14b_i2v"}
 DUAL = {"wan22_14b", "wan22_14b_i2v"}
 PROMPTS = {"cogview4", "flex2", "flux_kontext", "lumina2"}
-CPU_LOAD = LLM | I2V | DUAL | PROMPTS | {
-    "ace_step_15", "ace_step_15_xl", "auraflow", "chroma", "chroma_radiance",
+CPU_LOAD = LLM | I2V | DUAL | PROMPTS | ACE | {
+    "auraflow", "chroma", "chroma_radiance",
     "f-lite", "flux", "hidream", "hidream_e1", "hidream_o1", "omnigen2",
     "pixart", "sd1", "sd2", "sd3", "sdxl", "wan21", "wan22_5b", "yue2",
 }
 BLOCKS = {
-    "ace_step_15": ("decoder.layers",),
-    "ace_step_15_xl": ("decoder.layers",),
+    **{key: ("decoder.layers",) for key in ACE},
     "anima": ("transformer.transformer_blocks",),
     "cogview4": ("transformer_blocks",),
     "qwen25_omni": ("model.layers",),
@@ -76,6 +76,13 @@ def model_class(base, arch, device):
 
         return MixedLTX
     return base
+
+
+def after_prompt_cache(trainer):
+    # SDTrainer also caches a blank prompt. ACE moves its encoder for every
+    # prompt, so release it only after that final cache pass, before FSDP2.
+    if trainer.arch in ACE:
+        trainer.sd.unet.encoder.to("cpu")
 
 
 def before_prepare(trainer):

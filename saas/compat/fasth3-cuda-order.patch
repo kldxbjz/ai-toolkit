@@ -1,0 +1,14 @@
+diff --git a/extensions_built_in/diffusion_models/minimax_h3/src/vsa_kernels/index.py b/extensions_built_in/diffusion_models/minimax_h3/src/vsa_kernels/index.py
+--- a/extensions_built_in/diffusion_models/minimax_h3/src/vsa_kernels/index.py
++++ b/extensions_built_in/diffusion_models/minimax_h3/src/vsa_kernels/index.py
+@@ -285,4 +285,9 @@
+         MAX_KV_PER_Q=Mk,
+     )
+-
++
++    if torch.are_deterministic_algorithms_enabled():
++        # Atomic insertion preserves membership, but not the reduction order.
++        # Sort only the live prefix. Nq sorts past every valid query index.
++        padding = torch.arange(Nq, device=q2k_idx.device) >= k2q_num.unsqueeze(-1)
++        k2q_idx = k2q_idx.masked_fill(padding, Nq).sort(dim=-1).values
+     return k2q_idx, k2q_num
