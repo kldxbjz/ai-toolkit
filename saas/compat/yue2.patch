@@ -1,0 +1,25 @@
+--- a/extensions_built_in/audio_models/yue2/src/sheetsage_decoder.py
++++ b/extensions_built_in/audio_models/yue2/src/sheetsage_decoder.py
+@@ -115,7 +115,9 @@
+     """Drop-in for the BartDecoder the upstream model builds: ``ScoreDecoder(bart_config, embed_tokens=...)``."""
+
+-    def __init__(self, config, embed_tokens: nn.Embedding):
++    def __init__(self, config, embed_tokens: nn.Embedding = None):
+         super().__init__()
+         dim, heads = config.d_model, config.decoder_attention_heads
++        if embed_tokens is None:
++            embed_tokens = nn.Embedding(config.vocab_size, config.d_model, padding_idx=config.pad_token_id)
+         self.embed_tokens = embed_tokens
+         self.embed_positions = nn.Embedding(config.max_position_embeddings + POSITION_OFFSET, dim)
+--- a/extensions_built_in/audio_models/yue2/src/tokenizer.py
++++ b/extensions_built_in/audio_models/yue2/src/tokenizer.py
+@@ -85,4 +85,9 @@
+         if hasattr(m, "inv_freq") and hasattr(m, "head_dim") and hasattr(m, "base"):
+             inv = 1.0 / (m.base ** (torch.arange(0, m.head_dim, 2, dtype=torch.float32) / m.head_dim))
++            prop = getattr(type(m), "inv_freq", None)
++            if isinstance(prop, property) and prop.fset is None:
++                torch.testing.assert_close(m.inv_freq.cpu(), inv.cpu(), atol=0, rtol=0)
++                n += 1
++                continue
+             m.inv_freq = inv.to(device=m.inv_freq.device)
+             for attr, val in (("_cos", None), ("_sin", None), ("_sequence_length", 0), ("_cache_device", None)):

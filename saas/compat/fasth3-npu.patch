@@ -1,0 +1,28 @@
+--- a/extensions_built_in/diffusion_models/minimax_h3/src/transformer.py
++++ b/extensions_built_in/diffusion_models/minimax_h3/src/transformer.py
+@@ -612,5 +612,5 @@
+             vsa_ctx = (
+                 None
+-                if not vsa_is_available()
++                if x.device.type != "npu" and not vsa_is_available()
+                 else build_vsa_context(
+                     seq_len=seq_len,
+--- a/extensions_built_in/diffusion_models/minimax_h3/src/vsa.py
++++ b/extensions_built_in/diffusion_models/minimax_h3/src/vsa.py
+@@ -31,4 +31,5 @@
+ TILE_SHAPE = (4, 4, 4)
+ TILE = 64
++NPU_SELECTED_TILES = True
+
+ # fine-stage backend: "auto" runs FastVideo's vendored Triton block-sparse
+@@ -269,4 +270,10 @@
+         return out[:, idx]
+
++    if q.device.type == "npu":
++        from extensions.saas_trainer.tiles import selected_tiles
++        if gate is None or k_vid >= g.num_video_tiles:
++            raise ValueError("Expected gated FastH3 with a sparse tile selection")
++        return finish(selected_tiles(qt, kt, vt, mask, slot_valid, npre, k_vid, TILE, scale))
++
+     if backend is None:
+         backend = VSA_BACKEND

@@ -1,0 +1,9 @@
+--- a/extensions_built_in/diffusion_models/f_light/src/pipeline.py
++++ b/extensions_built_in/diffusion_models/f_light/src/pipeline.py
+@@ -68,5 +68,5 @@
+         # AutoencoderKL inherits from torch.nn.Module which has these methods
+         if hasattr(self.vae, "to"):
+-            self.vae.to(memory_format=torch.channels_last)
++            self.vae.to(memory_format=torch.contiguous_format)
+         if hasattr(self.vae, "requires_grad_"):
+             self.vae.requires_grad_(False)

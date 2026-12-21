@@ -1,0 +1,10 @@
+--- a/toolkit/util/convrot_w4a8_quant.py
++++ b/toolkit/util/convrot_w4a8_quant.py
+@@ -87,4 +87,7 @@
+     k = srel.shape[1] * group_size
+     values = codebook.float().to(qdata.device)[_unpack_codes(qdata)]
++    if srel.device.type == "npu" and srel.dtype == torch.float8_e4m3fn:
++        table = torch.arange(256, dtype=torch.uint8, device="cpu").view(torch.float8_e4m3fn)
++        srel = table.float().to(srel.device)[srel.view(torch.uint8).int()]
+     values = values.view(n, k // group_size, group_size) * srel.float().unsqueeze(-1)
+     lo = -128.0 if W4A8_SAT else -127.0

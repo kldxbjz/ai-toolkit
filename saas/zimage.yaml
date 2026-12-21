@@ -1,0 +1,66 @@
+job: extension
+config:
+  name: zimage-demo
+  process:
+  - type: saas_diffusion_trainer
+    training_seed: 1337
+    saas:
+      text_embed_cache_batch: 1
+    training_folder: ./runs
+    network:
+      type: lora
+      linear: 4
+      linear_alpha: 4
+    datasets:
+    - folder_path: ./data
+      caption_ext: txt
+      resolution:
+      - 512
+      caption_dropout_rate: 0
+      cache_latents_to_disk: true
+      num_workers: 0
+    save:
+      dtype: float32
+      save_every: 2
+      max_step_saves_to_keep: 3
+      push_to_hub: false
+    sample:
+      sampler: flowmatch
+      prompts:
+      - a blue running shoe, studio lighting
+      width: 512
+      height: 512
+      sample_every: 2
+      sample_start_step: 1
+      sample_steps: 4
+      neg: ''
+      guidance_scale: 3.5
+      seed: 42
+    model:
+      arch: zimage
+      name_or_path: Tongyi-MAI/Z-Image
+      quantize: false
+      quantize_te: false
+      low_vram: true
+    train:
+      noise_scheduler: flowmatch
+      lr: 0.0001
+      gradient_checkpointing: true
+      train_unet: true
+      train_text_encoder: false
+      unload_text_encoder: false
+      timestep_type: weighted
+      steps: 4
+      batch_size: 1
+      gradient_accumulation_steps: 1
+      optimizer: adamw
+      dtype: bf16
+      disable_sampling: false
+      cache_text_embeddings: true
+      optimizer_params:
+        foreach: false
+      skip_first_sample: true
+    logging:
+      log_every: 1
+      use_ui_logger: true
+    sqlite_db_path: ./runs/zimage.db

@@ -1,0 +1,12 @@
+--- a/extensions_built_in/llm_models/src/qwen38_model.py
++++ b/extensions_built_in/llm_models/src/qwen38_model.py
+@@ -35,4 +35,9 @@
+
+ def _fla():
++    from extensions.saas_trainer.optional import torch_fla
++    return torch_fla()
++
++
++def _native_fla():
+     """flash-linear-attention, imported on first use so the extension registry loads
+     without it; the DeltaNet layers need its kernels at model build time."""

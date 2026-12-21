@@ -1,0 +1,171 @@
+"""CPU contract tests. Run from the AI Toolkit checkout with its Python environment."""
+import inspect
+import json
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+import torch
+from safetensors.torch import save_file
+
+from extensions.saas_trainer import checkpoints, npu, profiles, sharding, tiles
+from saas.control import control
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.weights = self.root / "demo.safetensors"
+        self.tensor = torch.ones(2, 3)
+        self.opt = torch.optim.AdamW([self.tensor.requires_grad_()])
+        self.tensor.sum().backward()
+        self.opt.step()
+        self.save(self.weights)
+
+    def save(self, path, step=1):
+        save_file({"a": self.tensor.detach()}, path,
+                  metadata={"training_info": json.dumps({"step": step})})
+
+    def publish(self, weights=None):
+        return checkpoints.publish(weights or self.weights, self.opt.state_dict(), 1,
+                                   arch="sd1", optimizer="AdamW", names=["a"])
+
+    def test_selected_archive_and_integrity(self):
+        first = self.publish()
+        self.save(self.weights, 2)
+        second = checkpoints.publish(self.weights, self.opt.state_dict(), 2, arch="sd1",
+                                     optimizer="AdamW", names=["a"])
+        self.assertNotEqual(first, second)
+        dest = self.root / "restored"
+        meta = checkpoints.restore_checkpoint(first, dest)
+        self.assertEqual(meta["step"], 1)
+        self.assertEqual(meta, json.loads((dest / ".resume.json").read_text()))
+        with self.assertRaises(FileExistsError):
+            checkpoints.restore_checkpoint(second, dest)
+        (first / "optimizer.pt").write_bytes(b"partial")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            checkpoints.restore_checkpoint(first, self.root / "bad")
+        self.assertFalse((self.root / "bad").exists())
+
+    def test_split_weights(self):
+        parts = [self.root / f"demo_{part}_noise.safetensors" for part in ("high", "low")]
+        for part in parts:
+            self.save(part)
+        published = self.publish(parts)
+        self.assertEqual(len(checkpoints.verify_checkpoint(published)["files"]), 3)
+        (published / parts[0].name).unlink()
+        with self.assertRaises(FileNotFoundError):
+            checkpoints.verify_checkpoint(published)
+
+    def test_reject_invalid_paths(self):
+        with self.assertRaisesRegex(ValueError, "Expected LoRA"):
+            checkpoints.verify_checkpoint(self.root, {"files": {"../demo.safetensors": {}, "optimizer.pt": {}}})
+
+    def test_failed_publish_does_not_replace_good_archive(self):
+        good = self.publish()
+        self.save(self.weights, 2)
+        with self.assertRaisesRegex(ValueError, "step"):
+            self.publish()
+        self.save(self.weights)
+        self.opt.state[self.tensor]["exp_avg"][0, 0] = float("nan")
+        with self.assertRaisesRegex(ValueError, "Non-finite"):
+            self.publish()
+        self.assertEqual(list(good.parent.iterdir()), [good])
+        checkpoints.verify_checkpoint(good)
+
+    def test_export_hooks_are_removed_after_exception(self):
+        module = torch.nn.Linear(3, 2)
+        t = SimpleNamespace(network=module, optimizer=self.opt, step_num=1)
+        snap = sharding.Snapshot.gather(t)
+        before = module.weight.clone()
+        with torch.no_grad():
+            module.weight.zero_()
+        with self.assertRaisesRegex(RuntimeError, "test"):
+            with snap.for_export(t):
+                torch.testing.assert_close(module.state_dict()["weight"], before)
+                raise RuntimeError("test")
+        self.assertEqual(module.state_dict()["weight"].sum().item(), 0)
+
+    def test_control_isolation(self):
+        db = self.root / "job.db"
+        control(db, "demo", "init")
+        with self.assertRaises(FileExistsError):
+            control(db, "demo", "init")
+        with self.assertRaises(ValueError):
+            control(db, "other", "save-stop")
+        self.assertEqual(control(db, "demo", "status")["stop"], 0)
+        row = control(db, "demo", "save-stop")
+        self.assertEqual([row["save_now"], row["stop"]], [1, 1])
+        with sqlite3.connect(db) as conn:
+            conn.execute("UPDATE Job SET status='completed'")
+        with self.assertRaises(ValueError):
+            control(db, "demo", "preview")
+
+
+class ModelTests(unittest.TestCase):
+    def test_vision_pack_and_gradient(self):
+        # [B,T,grid_h,grid_w,merge_h,merge_w,C,time_patch,patch_h,patch_w]
+        for b, t, h, w in [(2, 1, 3, 5), (1, 2, 1, 2)]:
+            x = torch.randn(b, t, h, w, 2, 2, 3, 2, 4, 4, requires_grad=True)
+            shape = (b, -1, 96)
+            expected = x.reshape(*shape)
+            result = npu.pack_patches(x, shape)
+            torch.testing.assert_close(result, expected)
+            grad = torch.randn_like(result)
+            torch.testing.assert_close(torch.autograd.grad(result, x, grad)[0],
+                                       torch.autograd.grad(expected, x, grad)[0])
+
+    def test_complex_ops(self):
+        x = torch.randn(8, 32, dtype=torch.complex64)
+        for idx in (torch.tensor([3, 0, -1]), torch.tensor([[1, 1], [-2, 3]])):
+            torch.testing.assert_close(npu.complex_rows(x, idx), x[idx])
+        x = x.unsqueeze(0)
+        idx = torch.randint(8, size=(1, 4, 32))
+        torch.testing.assert_close(npu.complex_gather(x, idx), x.gather(1, idx))
+
+    def test_sparse_attention_forward_and_backward(self):
+        torch.manual_seed(42)
+        q, k, v = tensors = [torch.randn(2, 16, 2, 8, requires_grad=True) for _ in range(3)]
+        mask = torch.eye(4, dtype=torch.bool).expand(2, 2, 4, 4).clone()
+        mask[..., 0, :] = True
+        mask[..., 0] = True
+        live = torch.ones(2, 16, dtype=torch.bool)
+        live[0, -2:] = False
+        full = mask.repeat_interleave(4, -1).repeat_interleave(4, -2) & live[:, None, None, :]
+        expected = torch.nn.functional.scaled_dot_product_attention(
+            *(x.transpose(1, 2) for x in tensors), attn_mask=full, scale=0.25).transpose(1, 2)
+        actual = tiles.selected_tiles(q, k, v, mask, live, 1, 1, 4, 0.25, chunk=3)
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(torch.autograd.grad(actual.sum(), tensors),
+                                   torch.autograd.grad(expected.sum(), tensors))
+
+    def test_prediction_root(self):
+        class Model:
+            def get_noise_prediction(self, x, batch=None):
+                return self.unet[0](x) + batch
+
+        instance = profiles.model_class(Model, "anima", "cpu")()
+        instance.unet = torch.nn.Sequential(torch.nn.Linear(2, 2))
+        instance.sharded_entry = instance.make_root()
+        self.assertIn("batch", inspect.signature(instance.get_noise_prediction).parameters)
+        order = []
+        instance.sharded_entry.register_forward_pre_hook(lambda *a: order.append("root"))
+        x = torch.rand(1, 2)
+        torch.testing.assert_close(instance.get_noise_prediction(x, batch=x), instance.unet(x) + x)
+        self.assertEqual(order, ["root"])
+        self.assertIs(profiles.model_class(Model, "flux2", "cpu"), Model)
+
+    def test_block_detection(self):
+        model = SimpleNamespace(unet=torch.nn.Module())
+        model.unet.layers = torch.nn.ModuleList([torch.nn.Linear(3, 2)])
+        self.assertEqual(sharding.wrap_blocks(model, ["layers"]), ["Linear"])
+        with self.assertRaisesRegex(ValueError, "No block"):
+            sharding.wrap_blocks(model)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,12 @@
+--- a/extensions_built_in/diffusion_models/chroma/chroma_radiance_model.py
++++ b/extensions_built_in/diffusion_models/chroma/chroma_radiance_model.py
+@@ -17,5 +17,8 @@
+ import random
+ import torch.nn.functional as F
+-from .src.radiance import Chroma, chroma_params
++from .src.radiance import Chroma as Radiance, chroma_params
++from extensions.saas_trainer.optional import x0_model
++
++Chroma = x0_model(Radiance)
+ from safetensors.torch import load_file, save_file
+ from toolkit.metadata import get_meta_for_safetensors
