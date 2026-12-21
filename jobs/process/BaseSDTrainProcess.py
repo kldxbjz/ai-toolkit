@@ -829,6 +829,9 @@ class BaseSDTrainProcess(BaseTrainProcess):
         # return loss
         return 0.0
     
+    def resolve_model_class(self):
+        return get_model_class(self.model_config)
+
     def hook_after_sd_init_before_load(self):
         pass
 
@@ -1755,7 +1758,7 @@ class BaseSDTrainProcess(BaseTrainProcess):
                 model_config_to_load.name_or_path = latest_save_path
                 self.load_training_state_from_metadata(latest_save_path)
 
-        ModelClass = get_model_class(self.model_config)
+        ModelClass = self.resolve_model_class()
         # if the model class has get_train_scheduler static method
         if hasattr(ModelClass, 'get_train_scheduler'):
             sampler = ModelClass.get_train_scheduler()

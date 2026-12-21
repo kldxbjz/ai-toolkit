@@ -111,6 +111,7 @@ class BaseModel:
     defer_initial_backbone_move = False
     collective_sampling = False
     preserve_backbone_dtype_after_sample = False
+    preserve_mixed_backbone_dtype = False
 
     def __init__(
             self,
@@ -1039,7 +1040,7 @@ class BaseModel:
                 self.unet.to(self.device_torch)
             except Exception as e:
                 pass
-        if self.unet.dtype != self.torch_dtype:
+        if not self.preserve_mixed_backbone_dtype and self.unet.dtype != self.torch_dtype:
             self.unet = self.unet.to(dtype=self.torch_dtype)
             
         # check if get_noise prediction has guidance_embedding_scale
