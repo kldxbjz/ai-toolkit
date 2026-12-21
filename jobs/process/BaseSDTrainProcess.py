@@ -280,7 +280,7 @@ class BaseSDTrainProcess(BaseTrainProcess):
         return generate_image_config_list
 
     def sample(self, step=None, is_first=False):
-        if not self.accelerator.is_main_process:
+        if not self.accelerator.is_main_process and not getattr(self.sd, "collective_sampling", False):
             return
         flush()
         sample_folder = os.path.join(self.save_root, 'samples')
@@ -1888,7 +1888,8 @@ class BaseSDTrainProcess(BaseTrainProcess):
         elif text_encoder is not None:
             text_encoder.requires_grad_(False)
             text_encoder.eval()
-        unet.to(self.device_torch, dtype=dtype)
+        if not getattr(self.sd, "defer_initial_backbone_move", False):
+            unet.to(self.device_torch, dtype=dtype)
         unet.requires_grad_(False)
         unet.eval()
         if vae is not None:

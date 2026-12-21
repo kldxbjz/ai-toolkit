@@ -107,6 +107,11 @@ class BaseModel:
     # loss via get_llm_loss) instead of the diffusion step; no vae / text encoder
     is_llm = False
 
+    # Opt in per model instance from the trainer, before loading the backbone.
+    defer_initial_backbone_move = False
+    collective_sampling = False
+    preserve_backbone_dtype_after_sample = False
+
     def __init__(
             self,
             device,
@@ -781,9 +786,10 @@ class BaseModel:
                         extra,
                     )
 
-                    gen_config.save_image_atomic(img, i)
-                    gen_config.log_image(img, i)
-                    self._after_sample_image(i, len(image_configs))
+                    if not self.collective_sampling or self.accelerator.is_main_process:
+                        gen_config.save_image_atomic(img, i)
+                        gen_config.log_image(img, i)
+                        self._after_sample_image(i, len(image_configs))
                     flush(garbage_collect=False)
 
                 if self.adapter is not None and isinstance(self.adapter, ReferenceAdapter):
@@ -805,7 +811,8 @@ class BaseModel:
             network.train()
             network.multiplier = start_multiplier
 
-        self.unet.to(self.device_torch, dtype=self.torch_dtype)
+        if not self.preserve_backbone_dtype_after_sample:
+            self.unet.to(self.device_torch, dtype=self.torch_dtype)
         if network.is_merged_in:
             network.merge_out(merge_multiplier)
         # self.tokenizer.to(original_device_dict['tokenizer'])
