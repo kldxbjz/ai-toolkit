@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Toolkit Image LoRA Training Config",
+  "description": "Core JSON Schema for single-process image LoRA configs used with sd_trainer, diffusion_trainer, and saas_diffusion_trainer. Additional model- or runtime-specific fields are permitted.",
+  "type": "object",
+  "properties": {
+    "job": {
+      "const": "extension"
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "process": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "sd_trainer",
+                  "diffusion_trainer",
+                  "saas_diffusion_trainer"
+                ]
+              },
+              "training_folder": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "sqlite_db_path": {
+                "type": "string"
+              },
+              "device": {
+                "type": "string"
+              },
+              "trigger_word": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model": {
+                "type": "object",
+                "properties": {
+                  "arch": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name_or_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "quantize": {
+                    "type": "boolean"
+                  },
+                  "quantize_te": {
+                    "type": "boolean"
+                  },
+                  "qtype": {
+                    "type": "string"
+                  },
+                  "qtype_te": {
+                    "type": "string"
+                  },
+                  "model_kwargs": {
+                    "type": "object"
+                  },
+                  "low_vram": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "arch",
+                  "name_or_path"
+                ]
+              },
+              "network": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "lora"
+                  },
+                  "linear": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "linear_alpha": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "type",
+                  "linear"
+                ]
+              },
+              "datasets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "image"
+                    },
+                    "folder_path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "control_path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "caption_ext": {
+                      "type": "string"
+                    },
+                    "batch_size": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "caption_dropout_rate": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "resolution": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "minItems": 1
+                        }
+                      ]
+                    },
+                    "cache_latents_to_disk": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "folder_path"
+                  ]
+                },
+                "minItems": 1
+              },
+              "train": {
+                "type": "object",
+                "properties": {
+                  "steps": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "batch_size": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "gradient_accumulation": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "gradient_checkpointing": {
+                    "type": "boolean"
+                  },
+                  "train_unet": {
+                    "type": "boolean"
+                  },
+                  "train_text_encoder": {
+                    "type": "boolean"
+                  },
+                  "pool_datasets": {
+                    "type": "boolean"
+                  },
+                  "optimizer": {
+                    "type": "string"
+                  },
+                  "optimizer_params": {
+                    "type": "object"
+                  },
+                  "lr": {
+                    "type": "number"
+                  },
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "noise_scheduler": {
+                    "type": "string"
+                  },
+                  "timestep_type": {
+                    "type": "string"
+                  },
+                  "unload_text_encoder": {
+                    "type": "boolean"
+                  },
+                  "disable_sampling": {
+                    "type": "boolean"
+                  },
+                  "skip_first_sample": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "steps"
+                ]
+              },
+              "logging": {
+                "type": "object",
+                "properties": {
+                  "use_ui_logger": {
+                    "type": "boolean"
+                  },
+                  "use_wandb": {
+                    "type": "boolean"
+                  },
+                  "log_every": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "save": {
+                "type": "object",
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "save_every": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "max_step_saves_to_keep": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "push_to_hub": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "sample": {
+                "type": "object",
+                "properties": {
+                  "sampler": {
+                    "type": "string"
+                  },
+                  "sample_every": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sample_start_step": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "seed": {
+                    "type": "integer"
+                  },
+                  "walk_seed": {
+                    "type": "boolean"
+                  },
+                  "guidance_scale": {
+                    "type": "number"
+                  },
+                  "sample_steps": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "neg": {
+                    "type": "string"
+                  },
+                  "prompts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "samples": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "prompt": {
+                          "type": "string"
+                        },
+                        "seed": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "ctrl_img": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "neg": {
+                          "type": "string"
+                        },
+                        "width": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "height": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "sample_steps": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "guidance_scale": {
+                          "type": "number"
+                        },
+                        "network_multiplier": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "prompt"
+                      ]
+                    }
+                  }
+                }
+              },
+              "first_sample": {
+                "type": "object",
+                "properties": {
+                  "sampler": {
+                    "type": "string"
+                  },
+                  "sample_every": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sample_start_step": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "seed": {
+                    "type": "integer"
+                  },
+                  "walk_seed": {
+                    "type": "boolean"
+                  },
+                  "guidance_scale": {
+                    "type": "number"
+                  },
+                  "sample_steps": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "neg": {
+                    "type": "string"
+                  },
+                  "prompts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "samples": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "prompt": {
+                          "type": "string"
+                        },
+                        "seed": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "ctrl_img": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "neg": {
+                          "type": "string"
+                        },
+                        "width": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "height": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "sample_steps": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "guidance_scale": {
+                          "type": "number"
+                        },
+                        "network_multiplier": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "prompt"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "type",
+              "training_folder",
+              "model",
+              "network",
+              "datasets",
+              "train"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 1
+        }
+      },
+      "required": [
+        "name",
+        "process"
+      ]
+    }
+  },
+  "required": [
+    "job",
+    "config"
+  ]
+}
